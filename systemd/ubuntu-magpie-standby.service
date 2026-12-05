@@ -1,0 +1,16 @@
+[Unit]
+Description=Ubuntu standby for the Raspberry Pi Magpie gateway
+After=tailscaled.service
+Wants=tailscaled.service
+
+[Service]
+ExecStart=/usr/bin/python3 -B /usr/local/lib/magpie-service-health.py 192.0.2.13:3425 192.0.2.10:18465 192.0.2.12:3426
+WatchdogSec=60s
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

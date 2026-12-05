@@ -1,0 +1,565 @@
+/* The Magpie workspace sits directly inside the SP970 management layout. */
+#magpie-app {
+  --magpie-pad: clamp(12px, 1.25vw, 20px);
+  --radius-lg: var(--radius-md);
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+/* A transformed ancestor moves viewport-fixed drawers out of the viewport. */
+#magpie.screen:not([hidden]) {
+  animation: none;
+}
+
+#magpie-toast {
+  right: auto;
+  width: max-content;
+  animation: none;
+}
+
+#magpie-app .magpie-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 9px var(--magpie-pad);
+  border-bottom: 1px solid var(--line);
+}
+
+#magpie-app .native-route-toolbar {
+  display: flex;
+  gap: 6px;
+  margin-block: 10px;
+}
+
+#magpie-app .native-route-toolbar .button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: #b9ceff;
+  color: var(--blue-deep);
+}
+
+#magpie-app .native-route-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+#magpie-app .native-route-panel p {
+  padding: 14px;
+  color: var(--muted);
+}
+
+#magpie-app .native-route-panel iframe {
+  display: block;
+  inline-size: 100%;
+  block-size: clamp(390px, calc(100dvh - 255px), 820px);
+  border: 0;
+  background: var(--surface);
+}
+
+#magpie-app .tabs {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  box-shadow: none;
+}
+
+#magpie-app .tab {
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#magpie-app .tab svg,
+#magpie-app .button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+#magpie-app .tab:hover {
+  color: var(--blue-deep);
+}
+
+#magpie-app .tab.is-active {
+  color: var(--blue-deep);
+  box-shadow: var(--shadow-sm);
+}
+
+#magpie-app .topbar-actions {
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-inline-start: auto;
+}
+
+#magpie-app .sync-state {
+  display: flex;
+  gap: 7px;
+  margin-inline-end: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+#magpie-app .sync-state .signal-dot {
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+}
+
+#magpie-app .button {
+  min-height: 32px;
+  width: auto;
+  gap: 6px;
+  padding-inline: 11px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#magpie-app .button:not([hidden]) span {
+  display: inline;
+}
+
+#magpie-app #refresh-button {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+#magpie-app #refresh-button:hover:not(:disabled) {
+  color: var(--blue-deep);
+  border-color: #b9ceff;
+  background: var(--soft);
+}
+
+#magpie-app .magpie-content {
+  min-width: 0;
+  padding: var(--magpie-pad);
+}
+
+#magpie-app :is(.eyebrow, .usage-toolbar h2, #requests-view > .scope-note, #diagnostics-view > .scope-note) {
+  display: none;
+}
+
+#magpie-app :is(.usage-toolbar, .toolbar) {
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 0 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#magpie-app .toolbar {
+  flex-flow: row wrap;
+}
+
+#magpie-app .filter-row {
+  justify-content: flex-start;
+}
+
+#magpie-app .usage-people {
+  gap: 5px;
+}
+
+#magpie-app .usage-person {
+  min-height: 32px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+#magpie-app .usage-person[aria-pressed="true"] {
+  border-color: #b9ceff;
+}
+
+#magpie-app .segmented button {
+  min-height: 27px;
+}
+
+#magpie-app :is(.section-heading, .panel-heading, .live-header) {
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  margin: 0 0 10px;
+}
+
+#magpie-app :is(.section-heading, .panel-heading, .live-header) h2 {
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -.15px;
+}
+
+#magpie-app .section-actions {
+  width: auto;
+  gap: 8px;
+}
+
+#magpie-app .usage-heading .section-note,
+#magpie-app .usage-toolbar:has([data-person=""][aria-pressed="true"]) + #usage-content > .usage-heading {
+  display: none;
+}
+
+#magpie-app .usage-comparison:not([hidden]) {
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#magpie-app .usage-comparison-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  transition: border-color .18s var(--ease), background-color .18s var(--ease);
+}
+
+#magpie-app .usage-comparison-card:focus-within,
+#magpie-app .usage-comparison-card:hover {
+  border-color: #b9ceff;
+  background: #fafcff;
+}
+
+#magpie-app .usage-comparison-name {
+  min-height: 24px;
+  padding-block: 1px;
+}
+
+#magpie-app .usage-comparison-last {
+  margin: 2px 0 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+#magpie-app .usage-comparison-metrics {
+  gap: 3px;
+}
+
+#magpie-app .metric-band {
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+#magpie-app .usage-metric {
+  gap: 3px;
+  padding: 8px 12px;
+  background: var(--surface-muted);
+}
+
+#magpie-app .usage-metric > strong {
+  font-size: clamp(15px, 1.4vw, 22px);
+}
+
+#magpie-app :is(.usage-details, .usage-devices) {
+  margin-top: 10px;
+}
+
+#magpie-app .panel {
+  padding: 0;
+  box-shadow: none;
+}
+
+#magpie-app :is(.codex-pool-toggle, .usage-panel-heading) {
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+#magpie-app .usage-panel-heading h2 {
+  font-size: 14px;
+}
+
+#magpie-app .codex-pool-toggle {
+  min-height: 35px;
+  font-size: 12px;
+}
+
+#magpie-app .usage-details-body {
+  padding: 0 12px 10px;
+}
+
+#magpie-app .magpie-secondary {
+  display: grid;
+  grid-template-columns: minmax(0, 3.2fr) minmax(210px, 1fr);
+  align-items: start;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+#magpie-app .magpie-secondary > .panel {
+  min-width: 0;
+  margin-top: 0;
+}
+
+#magpie-app .codex-pool-body {
+  padding: 0 10px 10px;
+}
+
+#magpie-app .codex-pool-meta {
+  margin-bottom: 6px;
+}
+
+#magpie-app .codex-pool-meta:empty {
+  display: none;
+}
+
+#magpie-app .codex-pool-accounts {
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 7px;
+}
+
+#magpie-app .codex-account {
+  align-content: start;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+#magpie-app .codex-account-name {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+#magpie-app .codex-account-name h3 {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+#magpie-app .codex-account-name span {
+  color: var(--muted);
+}
+
+#magpie-app .codex-quota-windows {
+  gap: 4px;
+}
+
+#magpie-app .codex-quota-window {
+  gap: 2px;
+  font-size: 11px;
+}
+
+#magpie-app .codex-quota-progress {
+  height: 4px;
+}
+
+#magpie-app .codex-quota-reset {
+  font-variant-numeric: tabular-nums;
+}
+
+#magpie-app .source-strip {
+  grid-template-columns: 1fr;
+  margin: 0;
+}
+
+#magpie-app .source-item {
+  min-height: 31px;
+  gap: 6px;
+  padding: 5px 10px;
+}
+
+#magpie-app .source-item + .source-item {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+#magpie-app .source-icon {
+  display: none;
+}
+
+#magpie-app .source-copy {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+#magpie-app .source-name {
+  gap: 6px;
+  font-size: 12px;
+}
+
+#magpie-app .source-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: right;
+}
+
+#magpie-app .machine-grid {
+  gap: 9px;
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+}
+
+#magpie-app .machine-card {
+  padding: 12px;
+  box-shadow: none;
+}
+
+#magpie-app .machine-token-grid {
+  gap: 5px;
+  margin-block: 9px;
+  padding: 8px;
+}
+
+#magpie-app #requests-view :is(th, td) {
+  padding: 8px 11px;
+}
+
+#magpie-app .table-shell {
+  overflow-x: auto;
+}
+
+#magpie-app #requests-view table {
+  min-width: 700px;
+}
+
+#magpie-app .live-header {
+  padding: 0;
+  border: 0;
+}
+
+#magpie-app .live-sources {
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#magpie-app .live-source {
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+#magpie-app #live-routes > .live-route {
+  padding: 10px clamp(12px, 2vw, 28px);
+  background: linear-gradient(180deg, #f6f8fd, #fbfcff);
+}
+
+#magpie-app .empty-state {
+  min-height: 105px;
+  padding: 12px;
+}
+
+#magpie-app .drawer {
+  visibility: hidden;
+  border-radius: var(--radius-md);
+  transition: transform .26s var(--ease), visibility 0s .26s;
+}
+
+#magpie-app .drawer.is-open {
+  visibility: visible;
+  transition: transform .26s var(--ease);
+}
+
+#magpie-app .drawer-header {
+  align-items: center;
+  padding: 13px;
+}
+
+#magpie-app .drawer-header h2 {
+  font-size: 16px;
+}
+
+@media (max-width: 860px) {
+  #magpie-app .magpie-secondary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #magpie-app .source-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #magpie-app .source-item:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+
+  #magpie-app .source-item:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  #magpie-app .usage-comparison:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #magpie-app .usage-comparison-card {
+    padding-inline: 9px;
+  }
+
+  #magpie-app .usage-comparison-metrics dd {
+    font-size: 12px;
+  }
+
+  #magpie-app .filter-row {
+    padding-block: 1px;
+  }
+}
+
+@media (max-width: 440px) {
+  #magpie-app .magpie-toolbar,
+  #magpie-app .magpie-content {
+    --magpie-pad: 10px;
+  }
+
+  #magpie-app .tabs {
+    width: 100%;
+  }
+
+  #magpie-app .tab {
+    min-height: 35px;
+    flex: 1;
+    padding-inline: 5px;
+  }
+
+  #magpie-app .tab svg {
+    display: none;
+  }
+
+  #magpie-app .topbar-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  #magpie-app .sync-state {
+    flex: 1;
+    margin: 0;
+  }
+
+  #magpie-app .source-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #magpie-app .source-item:nth-child(even) {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  #magpie-app .machine-token-grid {
+    grid-template-columns: repeat(auto-fit, minmax(57px, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #magpie-app .drawer,
+  #magpie-app .drawer.is-open {
+    transition: none;
+  }
+}

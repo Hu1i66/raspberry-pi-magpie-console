@@ -1,0 +1,14 @@
+[Unit]
+Description=Magpie Pi loopback proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+UMask=0077
+ExecStart=/home/pi/magpie-pi/bin/mihomo -d /home/pi/magpie-pi/mihomo
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

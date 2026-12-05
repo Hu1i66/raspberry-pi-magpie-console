@@ -1,0 +1,14 @@
+[Unit]
+Description=Read China Mobile plan balance and update JZ07U
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/jz07u-dashboard
+Environment=PYTHONPATH=%h/jz07u-dashboard/carrier-runtime/root/usr/lib/python3/dist-packages
+ExecStart=/usr/bin/python3 -B carrier_quota.py
+Nice=12
+IOSchedulingClass=idle
+CPUQuota=120%
+MemoryMax=420M
+TimeoutStartSec=65
+UMask=0077

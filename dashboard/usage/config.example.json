@@ -1,0 +1,19 @@
+{
+  "app": {
+    "host": "127.0.0.1", "port": 8765, "tailscale_binary": "/usr/bin/tailscale",
+    "status_refresh_seconds": 30, "usage_refresh_seconds": 120,
+    "live_reconnect_seconds": 8, "default_range": "24h"
+  },
+  "timezone": "Asia/Shanghai",
+  "sources": [
+    {
+      "id": "pi", "label": "树莓派", "short_label": "Pi",
+      "gateway": {"transport": "local", "usage_paths": ["through"]},
+      "live": {"kind": "python", "target_host": "127.0.0.1", "target_port": 18465},
+      "usage_log": "~/magpie-pi/bin/data/usage.jsonl",
+      "local_quota": true
+    }
+  ],
+  "people": [{"id": "owner", "name": "本机管理员", "keys": []}],
+  "person_groups": {}
+}

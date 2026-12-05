@@ -1,0 +1,707 @@
+diff --git a/internal/budget/budget.go b/internal/budget/budget.go
+index 8070ac7..e8bde3e 100644
+--- a/internal/budget/budget.go
++++ b/internal/budget/budget.go
+@@ -92,7 +92,8 @@ func (s *sums) add(r usage.Record, cost float64, priced bool) {
+ // counts says r is a call of the models s counts: every call, for the
+ // whole key.
+ func (s *sums) counts(r usage.Record) bool {
+-	return s.scope == "" || access.ModelAllowed(s.models, r.Provider+"/"+r.Model)
++	return s.scope == "" || access.ModelAllowed(s.models, r.Provider+"/"+r.Model) ||
++		r.BudgetModel != "" && access.ModelAllowed(s.models, r.BudgetModel)
+ }
+ 
+ // scopeModels is the patterns l counts by: its own, and for a model the
+diff --git a/internal/gateway/gateway.go b/internal/gateway/gateway.go
+index 314ad82..198d35f 100644
+--- a/internal/gateway/gateway.go
++++ b/internal/gateway/gateway.go
+@@ -566,7 +566,8 @@ type Call struct {
+ 
+ // Server is the gateway.
+ type Server struct {
+-	client *http.Client
++	client        *http.Client
++	piUnavailable sync.Map // GPT model ref -> when its proxy failure was observed
+ 	// ending closes once the gateway stops serving, for a stream with no
+ 	// end of its own (routeEvents) to end before Shutdown, which would
+ 	// wait its whole drain for it (streamsEnding)
+@@ -889,6 +890,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
+ 	s.lnMu.Unlock()
+ 	recordListening(ln.Addr())
+ 	defer forgetListening()
++	piProbeCtx, stopPiProbe := context.WithCancel(ctx)
++	defer stopPiProbe()
++	go s.pollPiFallback(piProbeCtx)
+ 	// the keys out of credit a magpie before this one rested go on
+ 	// resting, and climb on from their rung (rest_store.go)
+ 	loadRests()
+@@ -3960,6 +3964,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
+ 	}()
+ 	nearBehind := map[string]bool{} // accounts near their cap moved behind the rest once
+ 	var nearInKey time.Duration     // the key's slot waited for before an account's turn near its cap
++	var piBackups []candidate
++	var piRetryUntil time.Time
++	piRoute := p.ID + "/" + model
++	piStandIn := false
++	if !isGroup && !chose && !sealedTask && !sentWhole && moved == nil && checkpoint == nil &&
++		!unaryCompact(r) && !compactionTriggerIn(body) {
++		piBackups = s.piFallbackCandidates(r, p, model, from, body)
++		if _, down := s.piUnavailable.Load(piRoute); down && len(piBackups) > 0 {
++			cands, piBackups = piBackups, nil
++			piStandIn = true
++			r = r.WithContext(context.WithValue(r.Context(), piFallbackBudgetModel{}, piRoute))
++		}
++	}
+ 	// onWay takes back a turn counted out on its account from its
+ 	// near-cap check (lanes.plan) once its lane counts it, or it leaves
+ 	var onWay func()
+@@ -3978,6 +3995,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
+ 			nearDone = nil
+ 		}
+ 		c := cands[i]
++		piPrimary := len(piBackups) > 0 && c.p.ID+"/"+c.model == piRoute
+ 		if q, ok := provider.Readdressed(c.p); ok {
+ 			// a Remote magpie saved at another address since the
+ 			// request read it is asked there, a retry of it too
+@@ -4196,7 +4214,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
+ 		// asked again, of it or of the next candidate. Only a stream the
+ 		// agent has the headers of already is held, to be told in it
+ 		pass := c.p.PassesErrors()
+-		hw := newHoldWriter(w, kept.sent || !pass && (!last || len(briefLeft) > 0 || again < max(lastRetries, rateRetries) || other != nil || autoPicks(c) && repicked < 2 ||
++		hw := newHoldWriter(w, kept.sent || !pass && (piPrimary || !last || len(briefLeft) > 0 || again < max(lastRetries, rateRetries) || other != nil || autoPicks(c) && repicked < 2 ||
+ 			patience > 0 && rounds < replanRounds && (waitFrom.IsZero() || time.Since(waitFrom) < patience) || wantWhole))
+ 		// a compaction's summary is held to its end, for a cut or an
+ 		// error halfway to go to the next candidate (#2274)
+@@ -4256,6 +4274,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
+ 		// group that sets a FirstToken (#2246), else by the group asked
+ 		// for, which follows the default for every group when it sets none
+ 		firstToken := c.firstToken
++		if piPrimary && !piRetryUntil.IsZero() {
++			hw.firstWait = max(time.Until(piRetryUntil), time.Millisecond)
++		}
+ 		if firstToken == 0 && isGroup {
+ 			firstToken = g.FirstTokenOr()
+ 		}
+@@ -4549,6 +4570,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
+ 		window := windowOf(c.p, c.model) // as the route's end reads it
+ 		s.trace.update(tr, func(t *Route) {
+ 			t.imageProvider = c.p.ID
++			if piStandIn {
++				t.Moved = &ModelMove{To: c.p.ID + "/" + c.model, Why: "pi_proxy_fallback"}
++			}
+ 			t.Tries = append(t.Tries, Try{ID: c.rest, Model: c.model, Effort: sent, Picked: picked, Fixed: fixed, RuleEffort: ruled, MappedFrom: mappedFrom, Fast: fast, Start: began})
+ 			t.window = window
+ 			if t.Prompt != nil && !t.Done {
+@@ -4628,6 +4652,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
+ 			// a stream that fails before anything is said is let go at
+ 			// once (hw.stop), not read on until the vendor hangs up
+ 			ctx, stop := context.WithCancel(withWireAt(r.Context(), at))
++			if piStandIn {
++				ctx = context.WithValue(ctx, piFallbackPrivate{}, true)
++			}
+ 			if isGroup {
+ 				ctx = groupTry(ctx)
+ 			}
+@@ -4961,6 +4988,39 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
+ 			}
+ 			break
+ 		}
++		if piPrimary && !hw.passing && !hw.thoughtOnly() && r.Context().Err() == nil {
++			retry, disconnected := piProxyFailure(hw.code(), hw.errBody(), call.Error)
++			if retry || hw.slow && !piRetryUntil.IsZero() {
++				now := time.Now()
++				if piRetryUntil.IsZero() {
++					piRetryUntil = now.Add(piFallbackRetryBudget)
++				}
++				if hw.slow {
++					call.Status, call.Error = http.StatusGatewayTimeout, "GPT proxy retry budget expired"
++					try.Status, try.Error = call.Status, call.Error
++				}
++				try.Fail = failProxy
++				watched.attempt(call, try, c.p.ID, sent, hw, capture)
++				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
++				if disconnected || !now.Before(piRetryUntil) {
++					other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
++					cands = append(cands[:i+1:i+1], piBackups...)
++					piBackups = nil
++					piStandIn = true
++					r = r.WithContext(context.WithValue(r.Context(), piFallbackBudgetModel{}, piRoute))
++					s.piUnavailable.Store(piRoute, now)
++					continue
++				}
++				timer := time.NewTimer(min(2*time.Second, time.Until(piRetryUntil)))
++				select {
++				case <-timer.C:
++					i--
++					continue
++				case <-r.Context().Done():
++					timer.Stop()
++				}
++			}
++		}
+ 		if hw.slow {
+ 			// no first content in the group's FirstToken, and nothing of
+ 			// it sent: the next member is asked, and this one doesn't
+diff --git a/internal/gateway/lan.go b/internal/gateway/lan.go
+index dd5ef49..353c139 100644
+--- a/internal/gateway/lan.go
++++ b/internal/gateway/lan.go
+@@ -864,6 +864,9 @@ func accountOf(p provider.Provider) string {
+ }
+ 
+ func appendUsage(r *http.Request, rec usage.Record) {
++	if rec.Provider == "compshare" || rec.Provider == "workbuddy" {
++		rec.BudgetModel, _ = r.Context().Value(piFallbackBudgetModel{}).(string)
++	}
+ 	if rec.Session == "" {
+ 		rec.Session = sessionOf(r.Header)
+ 	}
+diff --git a/internal/gateway/member.go b/internal/gateway/member.go
+index 65bde77..203a8e3 100644
+--- a/internal/gateway/member.go
++++ b/internal/gateway/member.go
+@@ -39,6 +39,7 @@ import (
+ 	"sync"
+ 
+ 	"github.com/tidwall/gjson"
++	"github.com/yetone/magpie/internal/access"
+ 	"github.com/yetone/magpie/internal/provider"
+ 	"github.com/yetone/magpie/internal/settings"
+ )
+@@ -56,16 +57,22 @@ type memberKey struct{}
+ // request goes out under.
+ func noteMember(w http.ResponseWriter, r *http.Request, p provider.Provider, model string) {
+ 	id := p.ID + "/" + model
+-	if hw, ok := w.(*holdWriter); ok {
+-		// watch's keepAlive may send them meanwhile
+-		hw.note(providerHeader, p.ID)
+-		hw.note(modelHeader, id)
+-	} else {
+-		h := w.Header()
+-		h.Set(providerHeader, p.ID)
+-		h.Set(modelHeader, id)
++	private, _ := r.Context().Value(piFallbackPrivate{}).(bool)
++	if !private {
++		if hw, ok := w.(*holdWriter); ok {
++			// watch's keepAlive may send them meanwhile
++			hw.note(providerHeader, p.ID)
++			hw.note(modelHeader, id)
++		} else {
++			h := w.Header()
++			h.Set(providerHeader, p.ID)
++			h.Set(modelHeader, id)
++		}
+ 	}
+ 	if mw, _ := r.Context().Value(memberKey{}).(*memberWriter); mw != nil {
++		if private {
++			mw.hideStandIn()
++		}
+ 		mw.setMember(id, provider.UpstreamNameIn(wiresOf(r.Context()), p.ID, model))
+ 	}
+ }
+@@ -111,7 +118,9 @@ func replyNamingOf(r *http.Request) replyNaming {
+ // the handler is done.
+ func withMemberNames(w http.ResponseWriter, r *http.Request, from provider.Protocol, asked string) (http.ResponseWriter, *http.Request, func()) {
+ 	naming := replyNamingOf(r)
+-	if naming == nameVendor || naming == nameAsked && (asked == "" || magpieAliasAsked(asked)) {
++	if (naming == nameVendor || naming == nameAsked && (asked == "" || magpieAliasAsked(asked))) &&
++		!(strings.HasPrefix(strings.TrimPrefix(asked, "codex/"), "gpt-") &&
++			loadPiFallbackConfig().allows(access.Caller(r.Context()))) {
+ 		return w, r, func() {}
+ 	}
+ 	mw := &memberWriter{w: w, naming: naming, asked: asked, paths: memberPathsOf(from)}
+@@ -127,9 +136,10 @@ type memberWriter struct {
+ 	asked  string   // the model the agent asked for
+ 	paths  []string // where the protocol's replies name their model
+ 
+-	mu     sync.Mutex
+-	member string // the provider/model id of the try that answers
+-	wire   string // the name that try goes out under
++	mu      sync.Mutex
++	private bool   // show the existing route name when a Pi standby answers
++	member  string // the provider/model id of the try that answers
++	wire    string // the name that try goes out under
+ 
+ 	mode     int // memberUnknown, …
+ 	buf      bytes.Buffer
+@@ -149,6 +159,12 @@ func (m *memberWriter) setMember(id, wire string) {
+ 	m.mu.Unlock()
+ }
+ 
++func (m *memberWriter) hideStandIn() {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	m.private = true
++}
++
+ func (m *memberWriter) memberID() string {
+ 	m.mu.Lock()
+ 	defer m.mu.Unlock()
+@@ -161,6 +177,12 @@ func (m *memberWriter) memberID() string {
+ func (m *memberWriter) target() string {
+ 	m.mu.Lock()
+ 	defer m.mu.Unlock()
++	if m.private {
++		return m.asked
++	}
++	if m.naming == nameVendor {
++		return ""
++	}
+ 	if m.naming == nameMember {
+ 		return m.member
+ 	}
+diff --git a/internal/gui/assets/plugins/routing/client.js b/internal/gui/assets/plugins/routing/client.js
+index 3155ffe..02910d1 100644
+--- a/internal/gui/assets/plugins/routing/client.js
++++ b/internal/gui/assets/plugins/routing/client.js
+@@ -4098,7 +4098,8 @@ function routingPage(part) {
+   }
+   function movedTag(r) {
+     const why = r.moved.why;
+-    const k = el("span", "kind stood", /^desktop-title/.test(why) ? kindName("title") : t("Stand-in"));
++    const label = why === "pi_proxy_fallback" ? t("Fallback") : t("Stand-in");
++    const k = el("span", "kind stood", /^desktop-title/.test(why) ? kindName("title") : label);
+     k.title = movedWhy(r);
+     return k;
+   }
+diff --git a/internal/usage/usage.go b/internal/usage/usage.go
+index 7cec33e..3250d5c 100644
+--- a/internal/usage/usage.go
++++ b/internal/usage/usage.go
+@@ -62,6 +62,9 @@ type Record struct {
+ 	// vendor's own bill. Neither is in a record written before they were.
+ 	Requested string `json:"req,omitempty"`
+ 	Served    string `json:"served,omitempty"`
++	// BudgetModel is the authorized route whose model scope still applies
++	// when a Pi standby performs the request.
++	BudgetModel string `json:"budget_model,omitempty"`
+ 	// Wire is the model id the request went out to the vendor under, when
+ 	// it is another than Model: a name the user gave the model upstream
+ 	// (ModelWires), or the variant a plugin picked for the effort, which
+diff --git a/internal/budget/pi_fallback_test.go b/internal/budget/pi_fallback_test.go
+new file mode 100644
+index 0000000..23c2601
+--- /dev/null
++++ b/internal/budget/pi_fallback_test.go
+@@ -0,0 +1,19 @@
++package budget
++
++import (
++	"testing"
++
++	"github.com/yetone/magpie/internal/usage"
++)
++
++func TestPiFallbackCountsAgainstRequestedModel(t *testing.T) {
++	astra := sums{scope: "model", models: []string{"codex/gpt-6.2-astra"}}
++	call := usage.Record{Provider: "workbuddy", Model: "glm-5.3-flash"}
++	if astra.counts(call) {
++		t.Fatal("direct WorkBuddy traffic counted as Astra")
++	}
++	call.BudgetModel = "codex/gpt-6.2-astra"
++	if !astra.counts(call) {
++		t.Fatal("Astra request served by a standby escaped the Astra limit")
++	}
++}
+diff --git a/internal/gateway/pi_fallback.go b/internal/gateway/pi_fallback.go
+new file mode 100644
+index 0000000..cc7d9e3
+--- /dev/null
++++ b/internal/gateway/pi_fallback.go
+@@ -0,0 +1,239 @@
++package gateway
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"net/http"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"time"
++
++	"github.com/tidwall/gjson"
++	"github.com/yetone/magpie/internal/access"
++	"github.com/yetone/magpie/internal/appdir"
++	"github.com/yetone/magpie/internal/provider"
++)
++
++const piFallbackRetryBudget = 45 * time.Second
++const piFallbackProbeEvery = 30 * time.Second
++
++type piFallbackTarget struct {
++	Model        string `json:"model"`
++	Tools        bool   `json:"tools"`
++	MaxBodyBytes int    `json:"maxBodyBytes"`
++}
++
++type piFallbackConfig struct {
++	Enabled        bool               `json:"enabled"`
++	KeyIDs         []string           `json:"keyIDs"`
++	ExcludedKeyIDs []string           `json:"excludedKeyIDs"`
++	Targets        []piFallbackTarget `json:"targets"`
++	PeakFirst      string             `json:"peakFirst,omitempty"`
++}
++
++type piFallbackPrivate struct{}
++type piFallbackBudgetModel struct{}
++
++func (cfg piFallbackConfig) allows(who access.Identity) bool {
++	return cfg.Enabled && who.KeyID != "" && !slices.Contains(cfg.ExcludedKeyIDs, who.KeyID) &&
++		slices.Contains(cfg.KeyIDs, who.KeyID)
++}
++
++func loadPiFallbackConfig() piFallbackConfig {
++	raw, err := os.ReadFile(filepath.Join(appdir.Config(), "pi-fallback.json"))
++	var cfg piFallbackConfig
++	if err != nil || json.Unmarshal(raw, &cfg) != nil {
++		return piFallbackConfig{}
++	}
++	return cfg
++}
++
++func (cfg piFallbackConfig) ordered(now time.Time) []piFallbackTarget {
++	// ModelVerse quotes peak prices in these China Standard Time windows.
++	hour := now.In(time.FixedZone("UTC+8", 8*60*60)).Hour()
++	if cfg.PeakFirst != "" && (hour >= 9 && hour < 12 || hour >= 14 && hour < 18) {
++		for i, target := range cfg.Targets {
++			if i > 0 && target.Model == cfg.PeakFirst {
++				ordered := slices.Clone(cfg.Targets)
++				copy(ordered[1:i+1], ordered[:i])
++				ordered[0] = target
++				return ordered
++			}
++		}
++	}
++	return cfg.Targets
++}
++
++func (s *Server) piFallbackCandidates(r *http.Request, primary provider.Provider, model string, from provider.Protocol, body []byte) []candidate {
++	who := access.Caller(r.Context())
++	if primary.ID != "codex" || !strings.HasPrefix(model, "gpt-") || who.KeyID == "" ||
++		len(who.Accounts) > 0 || r.Header.Get(AccountHeader) != "" {
++		return nil
++	}
++	cfg := loadPiFallbackConfig()
++	if !cfg.allows(who) {
++		return nil
++	}
++	tools, compatible := piFallbackShape(from, body)
++	if !compatible {
++		return nil
++	}
++	var choices []candidate
++	for _, target := range cfg.ordered(time.Now()) {
++		if target.MaxBodyBytes <= 0 || len(body) > target.MaxBodyBytes || tools && !target.Tools {
++			continue
++		}
++		p, m, ok := provider.Resolve(target.Model)
++		if !ok || (p.ID != "workbuddy" && p.ID != "compshare") {
++			continue
++		}
++		if _, spent := spentFor(who, p, m); spent {
++			continue
++		}
++		choices = append(choices, s.candidates(p, m, from)...)
++	}
++	return choices
++}
++
++// Only models observed offline are checked, using a fixed probe rather
++// than a caller's conversation, key or tool state.
++func (s *Server) pollPiFallback(ctx context.Context) {
++	timer := time.NewTicker(piFallbackProbeEvery)
++	defer timer.Stop()
++	for {
++		select {
++		case <-ctx.Done():
++			return
++		case <-timer.C:
++			s.checkPiPrimaries(ctx)
++		}
++	}
++}
++
++func (s *Server) checkPiPrimaries(ctx context.Context) {
++	var config *piFallbackConfig
++	s.piUnavailable.Range(func(route, generation any) bool {
++		if ctx.Err() != nil {
++			return false
++		}
++		if config == nil {
++			cfg := loadPiFallbackConfig()
++			config = &cfg
++		}
++		if !config.Enabled || s.probePiPrimary(ctx, route.(string)) {
++			s.piUnavailable.CompareAndDelete(route, generation)
++		}
++		return true
++	})
++}
++
++func (s *Server) probePiPrimary(ctx context.Context, route string) bool {
++	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
++	defer cancel()
++	body, _ := json.Marshal(map[string]any{
++		"model": route, "input": "Reply with OK only.", "stream": true, "max_output_tokens": 24,
++	})
++	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost/v1/responses", bytes.NewReader(body))
++	if err != nil {
++		return false
++	}
++	r.RemoteAddr = "127.0.0.1:1"
++	r.Header.Set("Content-Type", "application/json")
++	probe := &piProbeReply{header: make(http.Header)}
++	s.serve(probe, r, provider.Responses, body)
++	return ctx.Err() == nil && probe.status == http.StatusOK && probe.header.Get(providerHeader) == "codex" &&
++		bytes.Contains(probe.Bytes(), []byte("response.output_text.delta")) &&
++		bytes.Contains(probe.Bytes(), []byte("response.completed"))
++}
++
++type piProbeReply struct {
++	bytes.Buffer
++	header http.Header
++	status int
++}
++
++func (p *piProbeReply) Header() http.Header { return p.header }
++func (p *piProbeReply) Flush()              {}
++func (p *piProbeReply) WriteHeader(code int) {
++	if p.status == 0 {
++		p.status = code
++	}
++}
++func (p *piProbeReply) Write(chunk []byte) (int, error) {
++	p.WriteHeader(http.StatusOK)
++	if p.Len()+len(chunk) > 64*1024 {
++		return len(chunk), nil
++	}
++	return p.Buffer.Write(chunk)
++}
++
++// Provider-owned continuation tokens, attachments and hosted tools cannot
++// be replayed on a different upstream. Function calls carry their inputs.
++func piFallbackShape(proto provider.Protocol, body []byte) (tools, ok bool) {
++	if proto != provider.Responses && proto != provider.Chat {
++		return false, false
++	}
++	doc := gjson.ParseBytes(body)
++	if !doc.IsObject() || doc.Get("previous_response_id").String() != "" ||
++		doc.Get("conversation").Exists() || hasImage(proto, body) {
++		return false, false
++	}
++	for _, tool := range doc.Get("tools").Array() {
++		if tool.Get("type").String() != "function" {
++			return false, false
++		}
++		tools = true
++	}
++	for _, item := range doc.Get("input").Array() {
++		switch item.Get("type").String() {
++		case "", "message":
++		case "reasoning":
++			if item.Get("encrypted_content").String() != "" {
++				return false, false
++			}
++		case "function_call", "function_call_output":
++			tools = true
++		default:
++			return false, false
++		}
++		for _, content := range item.Get("content").Array() {
++			switch content.Get("type").String() {
++			case "", "input_text", "output_text":
++			default:
++				return false, false
++			}
++		}
++	}
++	for _, message := range doc.Get("messages").Array() {
++		tools = tools || message.Get("role").String() == "tool" || message.Get("tool_calls").Exists()
++		for _, content := range message.Get("content").Array() {
++			if t := content.Get("type").String(); t != "" && t != "text" {
++				return false, false
++			}
++		}
++	}
++	return tools, true
++}
++
++func piProxyFailure(status int, body []byte, transportMessage string) (retry, disconnected bool) {
++	if status != http.StatusBadGateway && status != http.StatusGatewayTimeout {
++		return false, false
++	}
++	words := wordsOf(body)
++	if proxyDown.Match(words) || connFailed.Match(words) {
++		return true, proxyDown.Match(words) && bodyHas(words, "connection refused")
++	}
++	// net/http reports a failed CONNECT's status text without a
++	// "proxyconnect" prefix. Codex wraps that error with its request URL.
++	if endpoint, reason, ok := strings.Cut(transportMessage, "\": "); ok &&
++		strings.HasPrefix(endpoint, "Post \"https://chatgpt.com/backend-api/codex/") {
++		switch reason {
++		case "Bad Gateway", "Gateway Timeout", "EOF", "unexpected EOF":
++			return true, false
++		}
++	}
++	return false, false
++}
+diff --git a/internal/gateway/pi_fallback_test.go b/internal/gateway/pi_fallback_test.go
+new file mode 100644
+index 0000000..c0a0cbf
+--- /dev/null
++++ b/internal/gateway/pi_fallback_test.go
+@@ -0,0 +1,150 @@
++package gateway
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/yetone/magpie/internal/access"
++	"github.com/yetone/magpie/internal/appdir"
++	"github.com/yetone/magpie/internal/provider"
++)
++
++func TestPiFallbackPeakOrder(t *testing.T) {
++	config := piFallbackConfig{Targets: []piFallbackTarget{{Model: "normal"}, {Model: "peak"}}, PeakFirst: "peak"}
++	for hour, want := range map[int]string{8: "normal", 9: "peak", 12: "normal", 14: "peak", 18: "normal"} {
++		now := time.Date(2026, 12, 5, hour, 0, 0, 0, time.FixedZone("CST", 8*60*60))
++		if got := config.ordered(now)[0].Model; got != want {
++			t.Errorf("%d:00 got %q, want %q", hour, got, want)
++		}
++	}
++	if config.Targets[0].Model != "normal" {
++		t.Fatal("peak sorting changed the normal order")
++	}
++}
++
++func TestPiFallbackRequiresAllowedKey(t *testing.T) {
++	codexSignedIn(t)
++	t.Setenv("MAGPIE_ADDR", "0.0.0.0:3425")
++	backup := &scripted{replies: []reply{{200, "text/event-stream", chatStreamOK}}}
++	scriptedOn(t, "compshare", provider.Chat, backup)
++	var recovered atomic.Bool
++	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if recovered.Load() {
++			w.Header().Set("Content-Type", "text/event-stream")
++			io.WriteString(w, sse(
++				`data: {"type":"response.created","response":{"id":"r_pi","model":"gpt-5.5"}}`,
++				`data: {"type":"response.output_text.delta","delta":"main route ready"}`,
++				`data: {"type":"response.completed","response":{"id":"r_pi","status":"completed","usage":{"input_tokens":7,"output_tokens":3}}}`))
++			return
++		}
++		w.WriteHeader(http.StatusBadGateway)
++		io.WriteString(w, `{"error":{"message":"proxyconnect tcp: dial tcp 127.0.0.1:7890: connect: connection refused"}}`)
++	}))
++	t.Cleanup(broken.Close)
++	original := provider.CodexBase
++	provider.CodexBase = broken.URL + "/backend-api/codex"
++	t.Cleanup(func() { provider.CodexBase = original })
++	keys := map[string]string{}
++	for _, name := range []string{"fallback-on", "fallback-off"} {
++		if _, err := access.Update("add-key", access.Change{Name: name}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	listed, err := access.List()
++	if err != nil {
++		t.Fatal(err)
++	}
++	var enabledID string
++	for _, key := range listed {
++		keys[key.Name], err = access.Update("copy-key", access.Change{Key: key.ID})
++		if err != nil {
++			t.Fatal(err)
++		}
++		if key.Name == "fallback-on" {
++			enabledID = key.ID
++		}
++	}
++	config := piFallbackConfig{Enabled: true, KeyIDs: []string{enabledID},
++		Targets: []piFallbackTarget{{Model: "compshare/m", MaxBodyBytes: 65536}}}
++	if err := os.WriteFile(filepath.Join(appdir.Config(), "pi-fallback.json"), mustJSON(config), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	s := New()
++	post := func(name string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		r := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"codex/gpt-5.5","input":"hi","stream":true}`))
++		r.RemoteAddr = "192.168.1.9:5000"
++		r.Header.Set("Authorization", "Bearer "+keys[name])
++		lanGuard(s.Handler()).ServeHTTP(w, r)
++		return w
++	}
++	for _, name := range []string{"fallback-off", "fallback-on"} {
++		w := post(name)
++		if name == "fallback-off" && (w.Code < 400 || backup.n != 0) {
++			t.Fatalf("excluded key: response %d, backup calls %d", w.Code, backup.n)
++		}
++		if name == "fallback-on" && (w.Code != 200 || !strings.Contains(w.Body.String(), "from b") || backup.n != 1) {
++			t.Fatalf("enabled key: response %d %s, backup calls %d", w.Code, w.Body.String(), backup.n)
++		}
++		if name == "fallback-on" && (w.Header().Get(providerHeader) == "compshare" || strings.Contains(w.Header().Get(modelHeader), "compshare")) {
++			t.Fatalf("standby provider was exposed in response headers %v", w.Header())
++		}
++	}
++	recovered.Store(true)
++	s.checkPiPrimaries(t.Context())
++	if _, down := s.piUnavailable.Load("codex/gpt-5.5"); down {
++		t.Fatal("one successful probe did not restore the main route")
++	}
++	if w := post("fallback-on"); w.Code != 200 || !strings.Contains(w.Body.String(), "main route ready") || backup.n != 1 {
++		t.Fatalf("after recovery: response %d %s, standby calls %d", w.Code, w.Body.String(), backup.n)
++	}
++}
++
++func TestPiFallbackShape(t *testing.T) {
++	for _, test := range []struct {
++		name, body string
++		tools, ok  bool
++	}{
++		{"text", `{"input":"hello"}`, false, true},
++		{"tools", `{"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"run it"}]},{"type":"function_call","name":"run","call_id":"call_1","arguments":"{}"},{"type":"function_call_output","call_id":"call_1","output":"ok"}],"tools":[{"type":"function","name":"run"}]}`, true, true},
++		{"hosted tool", `{"input":"search it","tools":[{"type":"web_search"}]}`, false, false},
++		{"image", `{"input":[{"type":"message","role":"user","content":[{"type":"input_image","image_url":"https://sample.invalid/image.jpg"}]}]}`, false, false},
++		{"previous response", `{"previous_response_id":"resp_12","input":"continue"}`, false, false},
++		{"compaction", `{"input":[{"type":"compaction","encrypted_content":"opaque"}]}`, false, false},
++	} {
++		t.Run(test.name, func(t *testing.T) {
++			tools, ok := piFallbackShape(provider.Responses, []byte(test.body))
++			if tools != test.tools || ok != test.ok {
++				t.Fatalf("tools=%v compatible=%v, want %v %v", tools, ok, test.tools, test.ok)
++			}
++		})
++	}
++}
++
++func TestPiFallbackProxyFailure(t *testing.T) {
++	for _, test := range []struct {
++		status              int
++		body                string
++		retry, disconnected bool
++	}{
++		{http.StatusBadGateway, `{"error":{"message":"proxyconnect tcp: dial tcp 127.0.0.1:7890: connect: connection refused"}}`, true, true},
++		{http.StatusBadGateway, `{"error":{"message":"net/http: TLS handshake timeout"}}`, true, false},
++		{http.StatusBadGateway, `{"error":{"message":"upstream overloaded"}}`, false, false},
++		{http.StatusTooManyRequests, `{"error":{"message":"user daily token limit reached"}}`, false, false},
++	} {
++		retry, disconnected := piProxyFailure(test.status, []byte(test.body), "")
++		if retry != test.retry || disconnected != test.disconnected {
++			t.Errorf("%s: retry=%v disconnected=%v, want %v %v", test.body, retry, disconnected, test.retry, test.disconnected)
++		}
++	}
++	if retry, hard := piProxyFailure(502, nil, `Post "https://chatgpt.com/backend-api/codex/responses": Bad Gateway`); !retry || hard {
++		t.Fatal("failed HTTP CONNECT was not treated as a retryable proxy error")
++	}
++}

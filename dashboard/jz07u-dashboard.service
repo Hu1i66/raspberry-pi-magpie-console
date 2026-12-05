@@ -1,0 +1,16 @@
+[Unit]
+Description=JZ07U private Magpie dashboard
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -B %h/jz07u-dashboard/serve.py
+WorkingDirectory=%h/jz07u-dashboard
+EnvironmentFile=-%h/jz07u-dashboard/dashboard.env
+Restart=always
+RestartSec=8
+Nice=8
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

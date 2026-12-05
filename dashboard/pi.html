@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>树莓派管理 · JZ07U</title>
+  <link rel="stylesheet" href="pi.css">
+  <script defer src="pi.js"></script>
+</head>
+<body>
+<main id="pi-main">
+  <header>
+    <div class="heading"><h1>树莓派管理</h1><span id="pi-online" class="state" data-state="loading" role="status">连接中</span></div>
+    <div class="heading">
+      <a class="button standalone" href="/pi/" target="_blank" rel="noopener">独立打开</a>
+      <button type="button" id="pi-refresh" class="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5m.2-6.5a7 7 0 0 1 11 5.7M14.8 18.5a7 7 0 0 1-11-5.7"/></svg>
+        刷新
+      </button>
+    </div>
+  </header>
+  <dl class="metrics">
+    <div><dt>CPU</dt><dd id="pi-cpu">—</dd></div>
+    <div><dt>内存</dt><dd id="pi-ram">—</dd></div>
+    <div><dt>芯片温度</dt><dd id="pi-temp">—</dd></div>
+    <div><dt>运行时长</dt><dd id="pi-uptime">—</dd></div>
+  </dl>
+  <div class="detail">
+    <section aria-labelledby="pi-network">
+      <h2 id="pi-network">网络</h2>
+      <dl class="rows">
+        <div><dt>Wi‑Fi</dt><dd id="pi-wifi">—</dd></div>
+        <div><dt>局域网 IP</dt><dd id="pi-lan">—</dd></div>
+        <div><dt>Tailscale</dt><dd id="pi-tail" class="state">—</dd></div>
+      </dl>
+    </section>
+    <section aria-labelledby="pi-services">
+      <h2 id="pi-services">服务</h2>
+      <dl class="rows">
+        <div><dt>Magpie 网关</dt><dd id="pi-magpie" class="state">—</dd></div>
+        <div><dt>用量看板</dt><dd id="pi-dashboard" class="state">—</dd></div>
+        <div><dt>小屏</dt><dd id="pi-display" class="state">—</dd></div>
+        <div><dt>Mihomo</dt><dd id="pi-mihomo" class="state">—</dd></div>
+      </dl>
+    </section>
+  </div>
+  <section class="carrier" aria-labelledby="pi-carrier-heading">
+    <div class="heading"><h2 id="pi-carrier-heading">套餐余量校正</h2><span id="pi-carrier-status" class="muted">正在读取</span></div>
+    <div class="heading">
+      <button type="button" id="pi-carrier-refresh" class="button">立即校正</button>
+      <button type="button" id="pi-carrier-auth" class="button">登录中国移动</button>
+    </div>
+    <div id="pi-carrier-login" hidden>
+      <p>用中国移动 App 扫码，树莓派会在登录后读取余量。</p>
+      <img id="pi-carrier-qr" width="136" height="136" alt="中国移动登录二维码">
+    </div>
+  </section>
+  <section class="carrier" aria-labelledby="pi-fallback-heading">
+    <div class="heading">
+      <h2 id="pi-fallback-heading">模型保底</h2>
+      <span id="pi-fallback-status" class="muted" role="status">正在读取</span>
+      <label><input type="checkbox" id="pi-fallback-enabled" disabled> 启用</label>
+    </div>
+    <details id="pi-fallback-keys" hidden>
+      <summary>账号设置</summary>
+      <dl id="pi-fallback-rows" class="rows"></dl>
+    </details>
+  </section>
+  <footer>
+    <div>
+      <a class="button" href="/" target="_blank" rel="noopener">打开 Magpie 看板</a>
+      <button type="button" id="pi-restart" class="button" disabled>重启小屏</button>
+    </div>
+    <span id="pi-result" class="muted" role="status"></span>
+  </footer>
+</main>
+<dialog id="pi-confirm" aria-labelledby="pi-confirm-title">
+  <form method="dialog">
+    <h2 id="pi-confirm-title">重启小屏？</h2>
+    <p>小屏会短暂中断显示，随后自动恢复。</p>
+    <div><button class="button" value="cancel" autofocus>取消</button><button class="button primary" value="restart">重启小屏</button></div>
+  </form>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,17 @@
+[Unit]
+Description=Magpie Pi gateway
+After=network-online.target tailscaled.service pi-mihomo.service
+Wants=network-online.target tailscaled.service pi-mihomo.service
+
+[Service]
+User=pi
+UMask=0077
+Environment=CODEX_HOME=/home/pi/magpie-pi/home/.codex
+Environment=MAGPIE_ADDR=192.0.2.10:18465
+Environment=HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890 NO_PROXY=localhost,127.0.0.1
+ExecStart=/home/pi/magpie-pi/bin/magpie serve --web=127.0.0.1:18466
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

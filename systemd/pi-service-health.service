@@ -1,0 +1,17 @@
+[Unit]
+Description=Advertise the Pi Magpie service when the authenticated gateway is ready
+After=tailscaled.service pi-magpie.service
+Wants=tailscaled.service pi-magpie.service
+
+[Service]
+ExecStart=/usr/bin/python3 -B /usr/local/lib/magpie-service-health.py
+Environment=PYTHONPATH=/usr/local/lib
+WatchdogSec=60s
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

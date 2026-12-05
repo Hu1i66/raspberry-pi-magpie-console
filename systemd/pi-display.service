@@ -1,0 +1,13 @@
+[Unit]
+Description=Magpie Pi portrait status display
+After=pi-magpie.service
+[Service]
+User=pi
+WorkingDirectory=/home/pi/magpie-pi/display
+ExecStart=/usr/bin/python3 -B monitor.py
+Environment=PYTHONPATH=/usr/local/lib
+WatchdogSec=45s
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Send Ubuntu shared Magpie routes to the Raspberry Pi display
+After=magpie.service
+[Service]
+WorkingDirectory=%h/magpie-workshop/routes
+ExecStart=/usr/bin/python3 -B %h/magpie-workshop/routes/workstation-route-feed.py
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=default.target

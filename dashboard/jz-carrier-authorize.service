@@ -1,0 +1,14 @@
+[Unit]
+Description=Open a temporary China Mobile login on the Raspberry Pi
+
+[Service]
+Type=exec
+WorkingDirectory=%h/jz07u-dashboard
+Environment=PYTHONPATH=%h/jz07u-dashboard/carrier-runtime/root/usr/lib/python3/dist-packages
+ExecStart=/usr/bin/python3 -B carrier_quota.py --authorize
+Nice=12
+IOSchedulingClass=idle
+CPUQuota=120%
+MemoryMax=420M
+TimeoutStopSec=10
+UMask=0077

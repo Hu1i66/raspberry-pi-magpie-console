@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "keyIDs": [],
+  "excludedKeyIDs": [],
+  "targets": [
+    {"model": "compshare/deepseek-v4.1-flash-1017", "tools": true, "maxBodyBytes": 2000000},
+    {"model": "workbuddy/glm-5.3-flash", "tools": true, "maxBodyBytes": 2000000}
+  ]
+}
